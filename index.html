@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Servis Takip">
+<meta name="theme-color" content="#1F6FB2">
+<title>Servis Takip</title>
+<style>
+:root{--bg:#F4F2EC;--card:#FFFFFF;--ink:#1C2630;--muted:#6B7480;--line:#DCD8CE;--accent:#1F6FB2;--danger:#B5402E;--ok:#2E7D57}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif}
+body{padding-bottom:calc(72px + env(safe-area-inset-bottom))}
+header{padding:calc(14px + env(safe-area-inset-top)) 16px 8px}
+h1{font-size:22px;margin:0}
+h2{font-size:17px;margin:0 0 8px}
+main{padding:4px 16px 12px}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:5}
+nav button{flex:1;border:0;background:none;padding:12px 2px;font:inherit;font-size:13px;color:var(--muted)}
+nav button.on{color:var(--accent);font-weight:700}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px}
+.row{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.muted{color:var(--muted);font-size:14px}
+input,select,textarea{width:100%;font:inherit;padding:10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);min-width:0}
+input:disabled{background:#EFEDE7;color:var(--muted)}
+textarea{min-height:64px;resize:vertical}
+label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.btn{font:inherit;border:0;border-radius:8px;padding:11px 14px;background:var(--accent);color:#fff;font-weight:600;cursor:pointer}
+.btn.ghost{background:transparent;color:var(--accent);border:1px solid var(--accent)}
+.btn.danger{background:var(--danger)}
+.btn.small{padding:7px 10px;font-size:14px}
+.btn.block{display:block;width:100%;margin-top:8px}
+.x{border:0;background:none;color:var(--danger);font-size:22px;line-height:1;padding:0 4px;cursor:pointer}
+.tag{display:inline-block;font-size:12px;padding:2px 9px;border-radius:99px;background:#E9EEF3;white-space:nowrap}
+.tag.bekliyor{background:#F3E7CF}.tag.islemde{background:#D9E8F5}.tag.tamam{background:#DCEFE3}.tag.teslim{background:#E4E4E4}
+.bal{font-weight:700}.bal.due{color:var(--danger)}.bal.paid{color:var(--ok)}
+.chips{display:flex;gap:6px;overflow-x:auto;margin:10px 0;padding-bottom:4px}
+.chips button{border:1px solid var(--line);background:#fff;border-radius:99px;padding:6px 12px;font:inherit;font-size:14px;white-space:nowrap;color:var(--ink)}
+.chips button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.item{display:grid;grid-template-columns:1fr 64px 92px 28px;gap:6px;margin-bottom:6px;align-items:center}
+.item input{padding:8px}
+.totals{margin:10px 0}
+.totals div{display:flex;justify-content:space-between;padding:2px 0}
+.totals .gt{font-weight:700;font-size:18px;border-top:1px solid var(--line);margin-top:4px;padding-top:6px}
+.sum{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px}
+.sum .card{margin:0}
+.sum b{display:block;font-size:18px;margin-top:2px}
+#toast{position:fixed;top:14px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:8px 14px;border-radius:8px;opacity:0;transition:opacity .2s;z-index:9;pointer-events:none;font-size:14px}
+#printArea{display:none}
+@media print{
+  #app,#toast,nav{display:none!important}
+  #printArea{display:block!important;color:#000;font-size:12px}
+  #printArea table{width:100%;border-collapse:collapse;margin-top:8px}
+  #printArea td,#printArea th{border:1px solid #888;padding:5px;text-align:left;vertical-align:top}
+  #printArea h2{font-size:16px;margin:10px 0 4px}
+  #printArea .totals{text-align:right}
+  #printArea .totals div{justify-content:flex-end;gap:30px}
+  .sig{margin-top:60px;display:flex;justify-content:space-between;gap:40px}
+  .sig div{border-top:1px solid #000;width:40%;padding-top:4px;text-align:center}
+}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="toast"></div>
+<div id="printArea"></div>
+<script>
+const KEY="servis-takip-v1";
+const DURUMLAR=[["bekliyor","Bekliyor"],["islemde","İşlemde"],["tamam","Tamamlandı"],["teslim","Teslim edildi"]];
+const TABS=[["isler","İş emirleri"],["randevu","Randevular"],["finans","Finans"],["ayar","Ayarlar"]];
+const FILTRELER=[["hepsi","Hepsi"],["bekliyor","Bekliyor"],["islemde","İşlemde"],["tamam","Tamamlandı"],["teslim","Teslim edildi"],["borc","Borçlu"]];
+
+const $=s=>document.querySelector(s);
+const TL=n=>Number(n||0).toLocaleString("tr-TR",{minimumFractionDigits:2,maximumFractionDigits:2})+" ₺";
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const dt=s=>s?new Date(s+"T00:00:00").toLocaleDateString("tr-TR"):"-";
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const today=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
+const sum=(arr,f)=>arr.reduce((s,x)=>s+Number(x[f]||0),0);
+const etiket=d=>(DURUMLAR.find(x=>x[0]===d)||[])[1]||"";
+
+function defaults(){return{
+  settings:{
+    firma:{ad:"Çağlıyan İklimlendirme",alt:"Isıtma - Soğutma - Havalandırma",adres:"Yenimahalle Mh. Dr. Ömer Besim Paşa Cd. İlham Çıkmazı Sk. No:9/2",tel:"0531 887 21 01",eposta:"cagliyaniklimlendirme@gmail.com"},
+    kdv:20,
+    kosullar:["Teklif geçerlilik süresi 5 iş günüdür.","İş programı işveren ile birlikte yapılır ve işverenin programına uyulur.","Elektrik tesisatı, vinç ve platform uygulamaları dahil değildir.","Onarım sırasında değişmesi gereken ekipman ve revizyonlar onaydan sonra ek fatura edilir.","Ödeme: Fatura tarihinden itibaren 3 iş günü.","Teslim süresi: Sipariş onayından sonra 7 iş günü."],
+    sayac:0
+  },
+  isler:[],randevular:[],giderler:[]
+}}
+function load(){try{const d=JSON.parse(localStorage.getItem(KEY));if(d)return{...defaults(),...d,settings:{...defaults().settings,...(d.settings||{})}}}catch(e){}return defaults()}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){toast("Kayıt yapılamadı, depolama dolu olabilir")}}
+let db=load();
+let ui={tab:"isler",q:"",filtre:"hepsi",ekran:null,ay:today().slice(0,7)};
+
+const isBy=id=>db.isler.find(i=>i.id===id);
+const teklifToplam=t=>{const ara=(t.kalemler||[]).reduce((s,k)=>s+k.adet*k.fiyat,0);const kdv=ara*db.settings.kdv/100;return{ara,kdv,genel:ara+kdv}};
+const odenen=i=>sum(i.odemeler||[],"tutar");
+const kalan=i=>Number(i.ucret||0)-odenen(i);
+function toast(m){const t=$("#toast");t.textContent=m;t.style.opacity=1;clearTimeout(toast.h);toast.h=setTimeout(()=>t.style.opacity=0,1600)}
+function indir(ad,icerik,tip){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([icerik],{type:tip}));a.download=ad;document.body.appendChild(a);a.click();a.remove()}
+function yazdir(html){$("#printArea").innerHTML=html;window.print()}
+
+function newIs(extra={}){
+  const yil=new Date().getFullYear();
+  const n=String(++db.settings.sayac).padStart(3,"0");
+  return{id:uid(),no:`IE-${yil}-${n}`,musteri:"",telefon:"",cihaz:"",ariza:"",durum:"bekliyor",kabul:today(),teslim:"",ucret:0,not:"",odemeler:[],
+    teklif:{no:`TK-${yil}-${n}`,tarih:today(),kalemler:[{aciklama:"",adet:1,fiyat:0}]},...extra};
+}
+
+/* ---------- Ekranlar ---------- */
+function app(){
+  if(ui.ekran && !isBy(ui.ekran.id)) ui.ekran=null;
+  if(ui.ekran){
+    $("#app").innerHTML=isForm(isBy(ui.ekran.id));
+    return;
+  }
+  const titles={isler:"İş emirleri",randevu:"Randevular",finans:"Finans",ayar:"Ayarlar"};
+  $("#app").innerHTML=`<header><h1>${titles[ui.tab]}</h1></header><main>${tabBody()}</main>
+  <nav>${TABS.map(([k,v])=>`<button data-tab="${k}" class="${ui.tab===k?"on":""}">${v}</button>`).join("")}</nav>`;
+  if(ui.tab==="isler") renderList();
+}
+
+function tabBody(){
+  if(ui.tab==="randevu") return randevuTab();
+  if(ui.tab==="finans") return finansTab();
+  if(ui.tab==="ayar") return ayarTab();
+  const acik=db.isler.filter(i=>i.durum!=="teslim").length;
+  const alacak=db.isler.reduce((s,i)=>s+Math.max(0,kalan(i)),0);
+  return `<div class="sum">
+    <div class="card"><span class="muted">Açık iş</span><b>${acik}</b></div>
+    <div class="card"><span class="muted">Toplam alacak</span><b class="bal due">${TL(alacak)}</b></div>
+  </div>
+  <button class="btn block" data-a="yeniIs" style="margin:12px 0">+ Yeni iş emri</button>
+  <input id="q" placeholder="Müşteri, telefon, cihaz ara" value="${esc(ui.q)}">
+  <div class="chips">${FILTRELER.map(([k,v])=>`<button data-f="${k}" class="${ui.filtre===k?"on":""}">${v}</button>`).join("")}</div>
+  <div id="liste"></div>`;
+}
+
+function renderList(){
+  const q=ui.q.toLocaleLowerCase("tr-TR");
+  const L=db.isler.filter(i=>{
+    const hay=[i.musteri,i.telefon,i.cihaz,i.no].join(" ").toLocaleLowerCase("tr-TR");
+    if(q && !hay.includes(q)) return false;
+    if(ui.filtre==="borc") return kalan(i)>0;
+    if(ui.filtre!=="hepsi") return i.durum===ui.filtre;
+    return true;
+  }).sort((a,b)=>(b.kabul||"").localeCompare(a.kabul||""));
+  $("#liste").innerHTML=L.length?L.map(i=>{
+    const k=kalan(i);
+    const durum=k>0?`<span class="bal due">Kalan ${TL(k)}</span>`:(Number(i.ucret)>0?`<span class="bal paid">Ödendi</span>`:`<span class="muted">Ücret yok</span>`);
+    return `<div class="card" data-open="${i.id}" style="cursor:pointer">
+      <div class="row"><b>${esc(i.musteri||"İsimsiz müşteri")}</b><span class="tag ${i.durum}">${etiket(i.durum)}</span></div>
+      <div class="muted">${esc(i.cihaz)} · ${esc(i.no)}</div>
+      <div class="row" style="margin-top:4px"><span class="muted">Kabul ${dt(i.kabul)}</span>${durum}</div>
+    </div>`;
+  }).join(""):`<div class="muted" style="text-align:center;padding:30px 0">Henüz iş emri yok. "+ Yeni iş emri" ile başlayın.</div>`;
+}
+
+function kalemRow(k,n){
+  return `<div class="item">
+    <input data-k="aciklama" value="${esc(k.aciklama)}" placeholder="Açıklama">
+    <input data-k="adet" type="number" min="0" value="${k.adet}">
+    <input data-k="fiyat" type="number" step="0.01" value="${k.fiyat}">
+    <button class="x" data-a="kalemSil" data-n="${n}">×</button></div>`;
+}
+
+function isForm(i){
+  const t=i.teklif;
+  const top=teklifToplam(t);
+  return `<main>
+  <div class="row" style="margin-top:8px"><button class="btn ghost small" data-a="geri">← Liste</button><button class="btn danger small" data-a="sil">Sil</button></div>
+  <h2 style="margin-top:12px">${esc(i.no)}</h2>
+  <div class="card">
+    <label>Müşteri</label><input id="f_musteri" value="${esc(i.musteri)}">
+    <div class="grid2">
+      <div><label>Telefon</label><input id="f_telefon" type="tel" value="${esc(i.telefon)}"></div>
+      <div><label>Durum</label><select id="f_durum">${DURUMLAR.map(([k,v])=>`<option value="${k}" ${i.durum===k?"selected":""}>${v}</option>`).join("")}</select></div>
+    </div>
+    <label>Cihaz (marka / model)</label><input id="f_cihaz" value="${esc(i.cihaz)}">
+    <label>Arıza / yapılacak iş</label><textarea id="f_ariza">${esc(i.ariza)}</textarea>
+    <div class="grid2">
+      <div><label>Kabul tarihi</label><input type="date" id="f_kabul" value="${i.kabul||today()}"></div>
+      <div><label>Teslim tarihi</label><input type="date" id="f_teslim" value="${i.teslim||""}"></div>
+    </div>
+    <label>Ücret (₺, KDV dahil)</label><input type="number" step="0.01" id="f_ucret" value="${i.ucret||""}">
+    <button class="btn ghost small block" data-a="ucretTeklif">Teklif toplamını ücret yap (${TL(top.genel)})</button>
+    <label>Not</label><textarea id="f_not">${esc(i.not)}</textarea>
+  </div>
+
+  <div class="card">
+    <h2>Ödemeler</h2>
+    ${(i.odemeler||[]).map((o,n)=>`<div class="row" style="padding:7px 0;border-bottom:1px solid var(--line)">
+      <span>${dt(o.tarih)} · ${o.yontem==="havale"?"Havale":"Nakit"}${o.not?" · "+esc(o.not):""}</span>
+      <span><b>${TL(o.tutar)}</b> <button class="x" data-a="odemeSil" data-n="${n}">×</button></span></div>`).join("")||'<div class="muted">Henüz ödeme yok.</div>'}
+    <div class="grid2" style="margin-top:10px">
+      <div><label>Tutar (₺)</label><input type="number" step="0.01" id="o_tutar"></div>
+      <div><label>Yöntem</label><select id="o_yontem"><option value="nakit">Nakit</option><option value="havale">Havale</option></select></div>
+    </div>
+    <div class="grid2">
+      <div><label>Tarih</label><input type="date" id="o_tarih" value="${today()}"></div>
+      <div><label>Not</label><input id="o_not" placeholder="Avans, kalan vb."></div>
+    </div>
+    <button class="btn small block" data-a="odemeEkle">Ödeme ekle</button>
+    <div class="row" style="margin-top:12px"><span>Ücret: <b>${TL(i.ucret)}</b></span><span class="bal ${kalan(i)>0?"due":"paid"}">Kalan: ${TL(kalan(i))}</span></div>
+  </div>
+
+  <div class="card">
+    <h2>Teklif</h2>
+    <div class="grid2">
+      <div><label>Teklif no</label><input value="${esc(t.no)}" disabled></div>
+      <div><label>Teklif tarihi</label><input type="date" id="t_tarih" value="${t.tarih||today()}"></div>
+    </div>
+    <label>Kalemler</label>
+    <div id="kalemler">${t.kalemler.map((k,n)=>kalemRow(k,n)).join("")}</div>
+    <button class="btn ghost small block" data-a="kalemEkle">+ Kalem ekle</button>
+    <div class="totals">
+      <div><span>Ara toplam</span><span>${TL(top.ara)}</span></div>
+      <div><span>KDV (%${db.settings.kdv})</span><span>${TL(top.kdv)}</span></div>
+      <div class="gt"><span>Genel toplam</span><span>${TL(top.genel)}</span></div>
+    </div>
+    <button class="btn block" data-a="teklifYaz">Teklifi yazdır / PDF kaydet</button>
+  </div>
+
+  <button class="btn block" data-a="kaydet">Kaydet</button>
+  <button class="btn ghost block" data-a="servisYaz">Servis kabul formunu yazdır</button>
+  </main>`;
+}
+
+function randevuTab(){
+  const acik=db.randevular.filter(r=>r.tarih>=today()).sort((a,b)=>(a.tarih+(a.saat||"")).localeCompare(b.tarih+(b.saat||"")));
+  return `<div class="card"><h2>Yeni randevu</h2>
+    <div class="grid2">
+      <div><label>Tarih</label><input type="date" id="r_tarih" value="${today()}"></div>
+      <div><label>Saat</label><input type="time" id="r_saat" value="09:00"></div>
+    </div>
+    <label>Müşteri</label><input id="r_musteri">
+    <label>Telefon / not</label><input id="r_not">
+    <button class="btn block" data-a="randevuEkle" style="margin-top:12px">Randevuyu ekle</button></div>
+    <h2 style="margin-top:16px">Yaklaşan randevular</h2>
+    ${acik.map(r=>`<div class="card">
+      <div class="row"><b>${dt(r.tarih)} ${esc(r.saat)}</b><button class="x" data-a="randevuSil" data-id="${r.id}">×</button></div>
+      <div>${esc(r.musteri)}</div><div class="muted">${esc(r.not)}</div>
+      <button class="btn ghost small block" data-a="randevuIs" data-id="${r.id}">İş emri aç</button></div>`).join("")||'<div class="muted">Yaklaşan randevu yok.</div>'}`;
+}
+
+function finansTab(){
+  const ay=ui.ay;
+  const odemeler=db.isler.flatMap(i=>(i.odemeler||[]).map(o=>({...o,musteri:i.musteri,no:i.no}))).filter(o=>(o.tarih||"").startsWith(ay)).sort((a,b)=>b.tarih.localeCompare(a.tarih));
+  const giderler=db.giderler.filter(g=>(g.tarih||"").startsWith(ay)).sort((a,b)=>b.tarih.localeCompare(a.tarih));
+  const gelir=sum(odemeler,"tutar");
+  const nakit=sum(odemeler.filter(o=>o.yontem!=="havale"),"tutar");
+  const havale=sum(odemeler.filter(o=>o.yontem==="havale"),"tutar");
+  const gider=sum(giderler,"tutar");
+  const kar=gelir-gider;
+  const kats=[...new Set(db.giderler.map(g=>g.kategori).filter(Boolean))];
+  const isOpts=db.isler.map(i=>`<option value="${i.id}">${esc(i.no)} · ${esc(i.musteri)}</option>`).join("");
+  return `<div><label>Ay</label><input type="month" id="ay" value="${ay}"></div>
+  <div class="sum" style="margin-top:8px">
+    <div class="card"><span class="muted">Gelir</span><b class="bal paid">${TL(gelir)}</b></div>
+    <div class="card"><span class="muted">Gider</span><b class="bal due">${TL(gider)}</b></div>
+    <div class="card"><span class="muted">Kâr</span><b class="bal ${kar>=0?"paid":"due"}">${TL(kar)}</b></div>
+    <div class="card"><span class="muted">Nakit / Havale</span><b style="font-size:14px">${TL(nakit)} / ${TL(havale)}</b></div>
+  </div>
+  <div class="card" style="margin-top:12px"><h2>Gider ekle</h2>
+    <div class="grid2">
+      <div><label>Tarih</label><input type="date" id="g_tarih" value="${today()}"></div>
+      <div><label>Tutar (₺)</label><input type="number" step="0.01" id="g_tutar"></div>
+    </div>
+    <label>Kategori</label><input id="g_kat" list="katlar" placeholder="Parça, kira, yakıt...">
+    <datalist id="katlar">${kats.map(k=>`<option value="${esc(k)}">`).join("")}</datalist>
+    <label>İş emri (isteğe bağlı)</label><select id="g_is"><option value="">Yok</option>${isOpts}</select>
+    <label>Not</label><input id="g_not">
+    <button class="btn block" data-a="giderEkle" style="margin-top:12px">Gideri kaydet</button>
+  </div>
+  <h2 style="margin-top:16px">Gelirler</h2>
+  ${odemeler.map(o=>`<div class="card row"><span>${dt(o.tarih)} · ${esc(o.musteri)} · ${o.yontem==="havale"?"Havale":"Nakit"}</span><b>${TL(o.tutar)}</b></div>`).join("")||'<div class="muted">Bu ayda gelir yok.</div>'}
+  <h2 style="margin-top:16px">Giderler</h2>
+  ${giderler.map(g=>`<div class="card">
+    <div class="row"><span>${dt(g.tarih)} · ${esc(g.kategori)}</span><span><b>${TL(g.tutar)}</b> <button class="x" data-a="giderSil" data-id="${g.id}">×</button></span></div>
+    <div class="muted">${esc(g.not)}</div></div>`).join("")||'<div class="muted">Bu ayda gider yok.</div>'}
+  <button class="btn ghost block" data-a="csv">Bu ayı CSV olarak indir</button>`;
+}
+
+function ayarTab(){
+  const f=db.settings.firma;
+  return `<div class="card"><h2>Firma bilgileri</h2>
+    <label>Firma adı</label><input id="s_ad" value="${esc(f.ad)}">
+    <label>Alt başlık</label><input id="s_alt" value="${esc(f.alt)}">
+    <label>Adres</label><textarea id="s_adres">${esc(f.adres)}</textarea>
+    <div class="grid2">
+      <div><label>Telefon</label><input id="s_tel" value="${esc(f.tel)}"></div>
+      <div><label>E-posta</label><input id="s_eposta" value="${esc(f.eposta)}"></div>
+    </div>
+    <label>Teklif koşulları (her satır bir madde)</label>
+    <textarea id="s_kos" style="min-height:170px">${esc(db.settings.kosullar.join("\n"))}</textarea>
+    <label>KDV</label><input value="%${db.settings.kdv}" disabled>
+    <button class="btn block" data-a="ayarKaydet" style="margin-top:12px">Ayarları kaydet</button>
+  </div>
+  <div class="card"><h2>Yedek</h2>
+    <p class="muted" style="margin-top:0">Verileriniz bu telefonda saklanır. Düzenli olarak yedek indirin; telefon değişirse ya da Safari verileri silerse geri yükleyebilirsiniz.</p>
+    <button class="btn ghost block" data-a="yedekAl">Yedek indir</button>
+    <label>Yedek dosyasını geri yükle</label><input type="file" id="yedekDosya" accept="application/json">
+  </div>
+  <div class="card"><button class="btn danger block" data-a="hepsiniSil" style="margin-top:0">Tüm verileri sil</button></div>`;
+}
+
+/* ---------- Teklif ve form çıktıları ---------- */
+function firmaBaslik(){const f=db.settings.firma;return `<div style="text-align:center"><h2 style="font-size:18px">${esc(f.ad)}</h2><div>${esc(f.alt)}</div><div>${esc(f.adres)}</div><div>Tel: ${esc(f.tel)} · ${esc(f.eposta)}</div></div><hr>`}
+
+function teklifHTML(i){
+  const t=i.teklif;const top=teklifToplam(t);
+  return firmaBaslik()+`<h2>TEKLİF FORMU</h2>
+  <div class="row"><div><b>Müşteri:</b> ${esc(i.musteri)}</div><div><b>Teklif no:</b> ${esc(t.no)} · <b>Tarih:</b> ${dt(t.tarih)}</div></div>
+  <table><tr><th>#</th><th>Açıklama / ürün - hizmet</th><th>Adet</th><th>Birim fiyat</th><th>Tutar</th></tr>
+  ${t.kalemler.map((k,n)=>`<tr><td>${n+1}</td><td>${esc(k.aciklama)}</td><td>${k.adet}</td><td>${TL(k.fiyat)}</td><td>${TL(k.adet*k.fiyat)}</td></tr>`).join("")}</table>
+  <div class="totals">
+    <div><span>Ara toplam</span><span>${TL(top.ara)}</span></div>
+    <div><span>KDV (%${db.settings.kdv})</span><span>${TL(top.kdv)}</span></div>
+    <div><b>Genel toplam</b><b>${TL(top.genel)}</b></div>
+  </div>
+  <h2>Teklif koşulları</h2>
+  <ol>${db.settings.kosullar.map(k=>`<li>${esc(k)}</li>`).join("")}</ol>
+  <div class="sig"><div>Teklifi sunan</div><div>Müşteri onayı</div></div>`;
+}
+
+function servisHTML(i){
+  return firmaBaslik()+`<h2>SERVİS KABUL FORMU</h2>
+  <table>
+    <tr><th>İş no</th><td>${esc(i.no)}</td><th>Kabul tarihi</th><td>${dt(i.kabul)}</td></tr>
+    <tr><th>Müşteri</th><td>${esc(i.musteri)}</td><th>Telefon</th><td>${esc(i.telefon)}</td></tr>
+    <tr><th>Cihaz</th><td colspan="3">${esc(i.cihaz)}</td></tr>
+    <tr><th>Arıza / talep</th><td colspan="3">${esc(i.ariza)}</td></tr>
+    <tr><th>Teslim tarihi</th><td colspan="3">${dt(i.teslim)}</td></tr>
+  </table>
+  <p>Cihazı yukarıdaki durumda ve eksiksiz teslim aldım. Teslim alınan aksesuarlar: ______________________________</p>
+  <div class="sig"><div>Teslim alan</div><div>Müşteri imza</div></div>`;
+}
+
+/* ---------- Form verilerini okuma ---------- */
+function collect(){
+  const i=isBy(ui.ekran?.id);
+  if(!i) return null;
+  const v=id=>$("#"+id)?.value;
+  i.musteri=v("f_musteri")||"";
+  i.telefon=v("f_telefon")||"";
+  i.cihaz=v("f_cihaz")||"";
+  i.ariza=v("f_ariza")||"";
+  i.durum=v("f_durum")||"bekliyor";
+  i.kabul=v("f_kabul")||today();
+  i.teslim=v("f_teslim")||"";
+  i.ucret=v("f_ucret")===""||v("f_ucret")===undefined?0:Number(v("f_ucret"));
+  i.not=v("f_not")||"";
+  const kal=[...document.querySelectorAll("#kalemler .item")].map(r=>({
+    aciklama:r.querySelector('[data-k="aciklama"]').value,
+    adet:Number(r.querySelector('[data-k="adet"]').value)||0,
+    fiyat:Number(r.querySelector('[data-k="fiyat"]').value)||0
+  }));
+  i.teklif={...i.teklif,tarih:v("t_tarih")||today(),kalemler:kal.length?kal:[{aciklama:"",adet:1,fiyat:0}]};
+  return i;
+}
+
+/* ---------- Olaylar ---------- */
+document.addEventListener("click",e=>{
+  const tab=e.target.closest("[data-tab]");
+  if(tab){ui.tab=tab.dataset.tab;ui.ekran=null;app();window.scrollTo(0,0);return}
+  const f=e.target.closest("[data-f]");
+  if(f){ui.filtre=f.dataset.f;app();return}
+  const op=e.target.closest("[data-open]");
+  if(op){ui.ekran={t:"is",id:op.dataset.open};app();window.scrollTo(0,0);return}
+  const b=e.target.closest("[data-a]");
+  if(b) act(b.dataset.a,b);
+});
+
+document.addEventListener("input",e=>{
+  if(e.target.id==="q"){ui.q=e.target.value;renderList()}
+});
+
+document.addEventListener("change",e=>{
+  if(e.target.id==="ay"){ui.ay=e.target.value||ui.ay;app();return}
+  if(e.target.id==="yedekDosya"){
+    const file=e.target.files[0];if(!file)return;
+    const r=new FileReader();
+    r.onload=()=>{
+      try{
+        const d=JSON.parse(r.result);
+        db={...defaults(),...d,settings:{...defaults().settings,...(d.settings||{})}};
+        save();app();toast("Yedek geri yüklendi");
+      }catch(err){toast("Geçersiz yedek dosyası")}
+    };
+    r.readAsText(file);
+  }
+});
+
+function act(a,b){
+  const id=b.dataset.id;
+  switch(a){
+    case "yeniIs":{
+      const i=newIs();db.isler.push(i);save();
+      ui.ekran={t:"is",id:i.id};app();window.scrollTo(0,0);return;
+    }
+    case "geri": ui.ekran=null;app();window.scrollTo(0,0);return;
+    case "kaydet": collect();save();ui.ekran=null;app();window.scrollTo(0,0);toast("Kaydedildi");return;
+    case "sil":
+      if(confirm("Bu iş emri silinsin mi?")){db.isler=db.isler.filter(x=>x.id!==ui.ekran.id);save();ui.ekran=null;app();toast("Silindi")}
+      return;
+    case "ucretTeklif":{
+      const i=collect();i.ucret=teklifToplam(i.teklif).genel;save();app();return;
+    }
+    case "kalemEkle":{
+      const i=collect();i.teklif.kalemler.push({aciklama:"",adet:1,fiyat:0});save();app();return;
+    }
+    case "kalemSil":{
+      const i=collect();i.teklif.kalemler.splice(Number(b.dataset.n),1);
+      if(!i.teklif.kalemler.length)i.teklif.kalemler.push({aciklama:"",adet:1,fiyat:0});
+      save();app();return;
+    }
+    case "odemeEkle":{
+      const i=collect();
+      const tutar=Number($("#o_tutar").value);
+      if(!(tutar>0)){toast("Ödeme tutarını girin");return}
+      i.odemeler=i.odemeler||[];
+      i.odemeler.push({tarih:$("#o_tarih").value||today(),yontem:$("#o_yontem").value,tutar,not:$("#o_not").value});
+      save();app();toast("Ödeme eklendi");return;
+    }
+    case "odemeSil":{
+      const i=collect();i.odemeler.splice(Number(b.dataset.n),1);save();app();return;
+    }
+    case "teklifYaz": yazdir(teklifHTML(collect()));return;
+    case "servisYaz": yazdir(servisHTML(collect()));return;
+
+    case "randevuEkle":{
+      const musteri=$("#r_musteri").value.trim();
+      if(!musteri){toast("Müşteri adı girin");return}
+      db.randevular.push({id:uid(),tarih:$("#r_tarih").value||today(),saat:$("#r_saat").value||"",musteri,not:$("#r_not").value});
+      save();app();toast("Randevu eklendi");return;
+    }
+    case "randevuSil": db.randevular=db.randevular.filter(r=>r.id!==id);save();app();return;
+    case "randevuIs":{
+      const r=db.randevular.find(x=>x.id===id);if(!r)return;
+      const i=newIs({musteri:r.musteri,ariza:r.not});
+      db.isler.push(i);save();
+      ui.tab="isler";ui.ekran={t:"is",id:i.id};app();window.scrollTo(0,0);return;
+    }
+
+    case "giderEkle":{
+      const tutar=Number($("#g_tutar").value);
+      if(!(tutar>0)){toast("Gider tutarını girin");return}
+      db.giderler.push({id:uid(),tarih:$("#g_tarih").value||today(),kategori:$("#g_kat").value.trim()||"Diğer",tutar,not:$("#g_not").value,isId:$("#g_is").value||""});
+      save();app();toast("Gider kaydedildi");return;
+    }
+    case "giderSil": db.giderler=db.giderler.filter(g=>g.id!==id);save();app();return;
+    case "csv":{
+      const ay=ui.ay;
+      const satirlar=[["Tarih","Tür","Açıklama","Tutar","Yöntem"]];
+      db.isler.forEach(i=>(i.odemeler||[]).forEach(o=>{if((o.tarih||"").startsWith(ay))satirlar.push([o.tarih,"Gelir",i.musteri+(o.not?" - "+o.not:""),String(o.tutar).replace(".",","),o.yontem==="havale"?"Havale":"Nakit"])}));
+      db.giderler.forEach(g=>{if((g.tarih||"").startsWith(ay))satirlar.push([g.tarih,"Gider",g.kategori+(g.not?" - "+g.not:""),String(g.tutar).replace(".",","),""])});
+      const csv="\uFEFF"+satirlar.map(s=>s.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(";")).join("\n");
+      indir(`finans-${ay}.csv`,csv,"text/csv;charset=utf-8");return;
+    }
+
+    case "ayarKaydet":{
+      const s=db.settings;
+      s.firma={ad:$("#s_ad").value,alt:$("#s_alt").value,adres:$("#s_adres").value,tel:$("#s_tel").value,eposta:$("#s_eposta").value};
+      s.kosullar=$("#s_kos").value.split("\n").map(x=>x.trim()).filter(Boolean);
+      save();app();toast("Ayarlar kaydedildi");return;
+    }
+    case "yedekAl":
+      indir(`servis-takip-yedek-${today()}.json`,JSON.stringify(db,null,2),"application/json");return;
+    case "hepsiniSil":
+      if(confirm("Tüm iş emirleri, randevular ve giderler silinsin mi? Bu işlem geri alınamaz.")){db=defaults();save();ui.ekran=null;app();toast("Tüm veriler silindi")}
+      return;
+  }
+}
+
+app();
+</script>
+</body>
+</html>
